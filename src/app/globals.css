@@ -1,0 +1,50 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans:
+    "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic UI", Meiryo,
+    system-ui, sans-serif;
+}
+
+/* 白いすりガラス風のカード。背景が何色でも文字が読めるようにする */
+@utility card {
+  border-radius: var(--radius-2xl);
+  background-color: color-mix(in oklab, var(--color-white) 82%, transparent);
+  color: var(--color-slate-800);
+  box-shadow: var(--shadow-lg);
+  backdrop-filter: blur(8px);
+}
+
+/* 予報カレンダー（react-day-picker）の見た目 */
+.forecast-calendar {
+  --rdp-accent-color: var(--color-sky-600);
+  --rdp-accent-background-color: var(--color-sky-50);
+  --rdp-day-width: 46px;
+  --rdp-day-height: 56px;
+  --rdp-day_button-width: 44px;
+  --rdp-day_button-height: 54px;
+  --rdp-day_button-border-radius: 12px;
+  --rdp-disabled-opacity: 0.35;
+  margin-inline: auto;
+}
+
+.forecast-calendar .rdp-day:not(.rdp-disabled) .rdp-day_button {
+  background-color: color-mix(in oklab, var(--color-sky-100) 70%, transparent);
+}
+
+.forecast-calendar .rdp-selected .rdp-day_button {
+  background-color: var(--color-sky-600);
+  color: var(--color-white);
+  font-weight: 700;
+}
+
+.forecast-calendar .rdp-today:not(.rdp-selected) .rdp-day_button {
+  font-weight: 700;
+}
+
+@media (max-width: 400px) {
+  .forecast-calendar {
+    --rdp-day-width: 40px;
+    --rdp-day_button-width: 38px;
+  }
+}
