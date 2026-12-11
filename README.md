@@ -3,7 +3,7 @@
 [OpenWeatherMap](https://openweathermap.org/) の無料 API と連携した天気予報の Web アプリです。
 都市名か現在地から、今の天気と5日間の予報を表示します。カレンダーで日付を選ぶと、その日の予報に切り替わります。
 
-- 公開URL：（Vercel にデプロイ後に記入）
+- 公開URL：https://weather-forecast-app1.vercel.app/
 
 <!-- スクリーンショット：docs/screenshot.png を置いたら下の行のコメントを外す -->
 <!-- ![スクリーンショット](docs/screenshot.png) -->
