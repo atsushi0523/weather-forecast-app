@@ -12,25 +12,23 @@ import { FavoritesBar } from "./FavoritesBar";
 import { ForecastCalendar } from "./ForecastCalendar";
 import { SearchBox } from "./SearchBox";
 
-/** 表示する場所。name がない場合（現在地）はサーバーで地名を調べる */
+/**
+ * 表示する場所。
+ * name は画面に出す地名で、サーバーには送らない（検索で選んだ都市名を優先して表示するため）。
+ * name がない場合（現在地）は、サーバーが緯度・経度から調べた地名を表示する
+ */
 type Target = { lat: number; lon: number; name?: string };
 
 const DEFAULT_TARGET: Target = { lat: 35.6895, lon: 139.6917, name: "東京" };
 
-/** 小数第2位（約1km）に丸める。同じ場所への問い合わせをキャッシュに乗せやすくする */
+/** 小数第2位（約1km）に丸める。サーバー側と同じ丸め方にして、リダイレクトなしでキャッシュに乗せる */
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /** 自分のアプリの /api/weather を呼ぶ（OpenWeatherMap は直接呼ばない） */
 async function requestWeather(target: Target): Promise<WeatherBundle> {
-  const params = new URLSearchParams({
-    lat: String(round2(target.lat)),
-    lon: String(round2(target.lon)),
-  });
-  if (target.name) params.set("name", target.name);
-
   let res: Response;
   try {
-    res = await fetch(`/api/weather?${params}`);
+    res = await fetch(`/api/weather?lat=${round2(target.lat)}&lon=${round2(target.lon)}`);
   } catch {
     throw new Error("通信に失敗しました。ネットワークを確認してください");
   }
@@ -38,7 +36,8 @@ async function requestWeather(target: Target): Promise<WeatherBundle> {
   if (!res.ok || !body || "error" in body) {
     throw new Error((body as ApiErrorBody | null)?.error ?? "天気情報を取得できませんでした");
   }
-  return body;
+  // 検索や保存から選んだ都市は、その名前で表示する
+  return target.name ? { ...body, place: { ...body.place, name: target.name } } : body;
 }
 
 export function WeatherApp() {

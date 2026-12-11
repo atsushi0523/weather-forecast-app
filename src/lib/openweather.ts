@@ -152,20 +152,16 @@ async function reverseName(lat: number, lon: number): Promise<string | null> {
 }
 
 /**
- * 今の天気と5日間の予報をまとめて取得する。
- * name を渡さなかった場合（現在地のとき）は、緯度・経度から地名を調べる。
+ * 今の天気と5日間の予報をまとめて取得する。地名は緯度・経度から調べる。
+ * 外から受け取った文字列はレスポンスに含めない（緯度・経度だけで結果が決まるので、キャッシュも効く）。
  */
-export async function getWeatherBundle(
-  lat: number,
-  lon: number,
-  name?: string,
-): Promise<WeatherBundle> {
+export async function getWeatherBundle(lat: number, lon: number): Promise<WeatherBundle> {
   const common = { lat: String(lat), lon: String(lon), units: "metric", lang: "ja" };
 
   const [current, forecast, resolvedName] = await Promise.all([
     callApi<RawCurrent>("/data/2.5/weather", common),
     callApi<RawForecast>("/data/2.5/forecast", common),
-    name ? Promise.resolve(name) : reverseName(lat, lon),
+    reverseName(lat, lon),
   ]);
 
   const timezone = forecast.city.timezone;

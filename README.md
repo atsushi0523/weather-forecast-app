@@ -45,6 +45,16 @@
 - `.env.local` は `.gitignore` で除外しています。必要な変数名は `.env.example` にあります
 - API の呼び出しを減らすため、レスポンスを Vercel の CDN でキャッシュしています（天気は10分、地名の検索は1日）
 
+### 悪用への対策
+
+- `/api/weather` は `lat` と `lon` だけを受け取り、サーバー側で小数第2位（約1km）に丸めます。
+  桁の多い値や余計なパラメーターが付いたリクエストは、丸めた URL に転送（308）します。
+  これにより、値を少しずつ変えてキャッシュをすり抜け、OpenWeatherMap の無料枠を使い切らせることができません
+- 外から受け取った文字列をレスポンスに含めません（地名はサーバーが緯度・経度から調べます）
+- すべてのレスポンスにセキュリティ用のヘッダーを付けています（`X-Content-Type-Options`、`Referrer-Policy`、
+  `X-Frame-Options` / `frame-ancestors`、`Permissions-Policy`）。`X-Powered-By` は返しません
+- 無料プラン（クレジットカード未登録）なので、仮に上限を超えても料金は発生しません
+
 ## ローカルで動かす
 
 必要なもの：Node.js 20 以上、OpenWeatherMap の API キー（[無料登録](https://home.openweathermap.org/users/sign_up)のあと、[API keys](https://home.openweathermap.org/api_keys) の画面で発行）
