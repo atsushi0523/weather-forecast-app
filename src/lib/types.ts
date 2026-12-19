@@ -40,6 +40,8 @@ export type HourlyForecast = {
   humidity: number;
   /** 降水確率（0〜1） */
   pop: number;
+  /** 3時間の降水量（雨＋雪、mm） */
+  precipitation: number;
   windSpeed: number;
   weather: WeatherCondition;
 };

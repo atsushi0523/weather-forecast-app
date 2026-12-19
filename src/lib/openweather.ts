@@ -98,6 +98,8 @@ type RawForecast = {
     main: { temp: number; feels_like: number; humidity: number };
     wind: { speed: number };
     pop?: number;
+    rain?: { "3h"?: number };
+    snow?: { "3h"?: number };
     weather: RawWeather[];
   }[];
   city: { timezone: number };
@@ -173,6 +175,7 @@ export async function getWeatherBundle(lat: number, lon: number): Promise<Weathe
     feelsLike: item.main.feels_like,
     humidity: item.main.humidity,
     pop: item.pop ?? 0,
+    precipitation: (item.rain?.["3h"] ?? 0) + (item.snow?.["3h"] ?? 0),
     windSpeed: item.wind.speed,
     weather: toCondition(item.weather),
   }));

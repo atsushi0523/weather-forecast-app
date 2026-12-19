@@ -4,41 +4,18 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { MAX_FAVORITES, placeId, useFavorites } from "@/lib/favorites";
 import { getBackground } from "@/lib/theme";
-import type { ApiErrorBody, PlaceCandidate, WeatherBundle } from "@/lib/types";
+import type { PlaceCandidate, WeatherBundle } from "@/lib/types";
+import { useUmbrellaSettings } from "@/lib/umbrella-settings";
+import { requestWeather, type Target } from "@/lib/weather-client";
 
 import { CurrentWeatherCard } from "./CurrentWeatherCard";
 import { DayDetail } from "./DayDetail";
 import { FavoritesBar } from "./FavoritesBar";
 import { ForecastCalendar } from "./ForecastCalendar";
 import { SearchBox } from "./SearchBox";
-
-/**
- * 表示する場所。
- * name は画面に出す地名で、サーバーには送らない（検索で選んだ都市名を優先して表示するため）。
- * name がない場合（現在地）は、サーバーが緯度・経度から調べた地名を表示する
- */
-type Target = { lat: number; lon: number; name?: string };
+import { UmbrellaCard } from "./UmbrellaCard";
 
 const DEFAULT_TARGET: Target = { lat: 35.6895, lon: 139.6917, name: "東京" };
-
-/** 小数第2位（約1km）に丸める。サーバー側と同じ丸め方にして、リダイレクトなしでキャッシュに乗せる */
-const round2 = (n: number) => Math.round(n * 100) / 100;
-
-/** 自分のアプリの /api/weather を呼ぶ（OpenWeatherMap は直接呼ばない） */
-async function requestWeather(target: Target): Promise<WeatherBundle> {
-  let res: Response;
-  try {
-    res = await fetch(`/api/weather?lat=${round2(target.lat)}&lon=${round2(target.lon)}`);
-  } catch {
-    throw new Error("通信に失敗しました。ネットワークを確認してください");
-  }
-  const body = (await res.json().catch(() => null)) as WeatherBundle | ApiErrorBody | null;
-  if (!res.ok || !body || "error" in body) {
-    throw new Error((body as ApiErrorBody | null)?.error ?? "天気情報を取得できませんでした");
-  }
-  // 検索や保存から選んだ都市は、その名前で表示する
-  return target.name ? { ...body, place: { ...body.place, name: target.name } } : body;
-}
 
 export function WeatherApp() {
   const [data, setData] = useState<WeatherBundle | null>(null);
@@ -49,6 +26,7 @@ export function WeatherApp() {
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const requestId = useRef(0);
   const { favorites, add, remove } = useFavorites();
+  const { settings: umbrella, update: updateUmbrella, forgetPlace } = useUmbrellaSettings();
 
   /** 天気を取得して反映する。state の更新は Promise のコールバックの中だけで行う */
   const fetchWeather = useCallback((target: Target) => {
@@ -123,9 +101,14 @@ export function WeatherApp() {
   const currentId = data ? placeId(data.place.lat, data.place.lon) : null;
   const isFavorite = favorites.some((f) => f.id === currentId);
 
+  function handleRemoveFavorite(id: string) {
+    remove(id);
+    forgetPlace(id);
+  }
+
   function handleToggleFavorite() {
     if (!data || !currentId) return;
-    if (isFavorite) remove(currentId);
+    if (isFavorite) handleRemoveFavorite(currentId);
     else add({ name: data.place.name, lat: data.place.lat, lon: data.place.lon });
   }
 
@@ -160,7 +143,7 @@ export function WeatherApp() {
             setNotice(null);
             load({ lat: f.lat, lon: f.lon, name: f.name });
           }}
-          onRemove={remove}
+          onRemove={handleRemoveFavorite}
         />
 
         {notice && (
@@ -177,6 +160,10 @@ export function WeatherApp() {
         )}
 
         {!data && loading && <LoadingCards />}
+
+        {data && (
+          <UmbrellaCard data={data} favorites={favorites} settings={umbrella} onChange={updateUmbrella} />
+        )}
 
         {data && selectedDay && (
           <div

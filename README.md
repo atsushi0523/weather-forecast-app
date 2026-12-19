@@ -18,6 +18,9 @@
 | カレンダー | 月表示。予報がある5日間だけ選べ、各日に天気アイコンを表示 |
 | 選んだ日の予報 | 最高・最低気温、代表的な天気（その日に一番多く出てくる天気）、最大降水確率、平均湿度、3時間ごとの推移 |
 | 都市の保存 | 表示中の都市を最大10件まで保存（ブラウザの localStorage） |
+| 傘いる？判定 | 出発から帰宅までの予報だけを使い、「長い傘」「折りたたみ傘」「不要」を一言で表示 |
+| 自宅と職場の雨チェック | 保存した都市から自宅と職場を選ぶと、2か所をまとめて判定 |
+| LINE 通知 | 傘が要る日の朝に LINE へ知らせる（平日のみ。通知先は開発者本人だけ） |
 | 背景の切り替え | 天気（晴れ・曇り・雨・雷雨・雪・霧）と昼夜で背景のグラデーションが変わる。カレンダーでほかの日を選ぶと、その日の天気に合わせて変わる |
 
 ## 使った技術
@@ -29,7 +32,8 @@
   - Current Weather：今の天気
   - 5 Day / 3 Hour Forecast：5日間の予報（降水確率を含む）
   - Geocoding：都市名と緯度・経度の変換
-- Vercel（ホスティング）
+- LINE Messaging API（傘の通知）
+- Vercel（ホスティング、Cron Jobs による定期実行）
 
 ## 構成とAPIキーの扱い
 
@@ -54,6 +58,30 @@
 - すべてのレスポンスにセキュリティ用のヘッダーを付けています（`X-Content-Type-Options`、`Referrer-Policy`、
   `X-Frame-Options` / `frame-ancestors`、`Permissions-Policy`）。`X-Powered-By` は返しません
 - 無料プラン（クレジットカード未登録）なので、仮に上限を超えても料金は発生しません
+
+## 傘の判定と LINE 通知
+
+朝に天気を見たのに、帰りの雨で濡れてしまう通勤・通学者のための機能です。
+日別の天気アイコンは「その日に一番多い天気」なので、夕方だけの雨が隠れます。そこで、外にいる時間の予報だけで判定します。
+
+| 結果 | 条件（外にいる時間のうち、どこかで当てはまれば採用） |
+|---|---|
+| 長い傘が必要 | 降水確率50%以上、かつ3時間の降水量が3mm以上 |
+| 折りたたみ傘があると安心 | 降水確率30%以上 |
+| 傘は不要 | すべて30%未満 |
+
+```
+Vercel Cron（平日の朝6時台）──> /api/cron/umbrella ──> OpenWeatherMap（自宅・職場）
+                                        └─ 傘が要る日だけ ──> LINE
+```
+
+- `/api/cron/umbrella` は `CRON_SECRET` が一致しないと401を返します
+- 同じ日に2回実行されても、`X-Line-Retry-Key` により LINE に届くのは1通だけです
+- 天気を取得できなかった日は「判定ができませんでした」と送ります
+- 3時間ごとの予報を使うため、短時間の急な雨は予測できません
+
+LINE 通知を使うときは、[要件定義書.md](要件定義書.md) の「LINE通知の準備」を行い、`.env.example` にある
+`LINE_`、`CRON_SECRET`、`NOTIFY_` の環境変数を Vercel に設定します。設定しなくても、ほかの機能は使えます。
 
 ## ローカルで動かす
 
@@ -90,6 +118,7 @@ http://localhost:3000 を開きます。
 src/
 ├── app/
 │   ├── api/
+│   │   ├── cron/umbrella/route.ts 傘の判定とLINE通知（サーバー側）
 │   │   ├── geocode/route.ts   都市名の検索（サーバー側）
 │   │   └── weather/route.ts   今の天気と5日間の予報（サーバー側）
 │   ├── layout.tsx
@@ -99,6 +128,7 @@ src/
 │   ├── WeatherApp.tsx         画面全体と状態の管理
 │   ├── SearchBox.tsx          都市の検索と現在地ボタン
 │   ├── FavoritesBar.tsx       保存した都市
+│   ├── UmbrellaCard.tsx       傘いる？判定、自宅と職場の雨チェック
 │   ├── CurrentWeatherCard.tsx 今の天気
 │   ├── ForecastCalendar.tsx   カレンダー
 │   ├── DayDetail.tsx          選んだ日の予報
@@ -106,6 +136,11 @@ src/
 └── lib/
     ├── openweather.ts         OpenWeatherMap を呼ぶ処理（サーバー専用）
     ├── forecast.ts            3時間ごとの予報を日ごとにまとめる処理
+    ├── umbrella.ts            傘の判定（画面とLINE通知で共通）
+    ├── umbrella-settings.ts   外出時刻、自宅・職場の設定（localStorage）
+    ├── line.ts                LINE に送る処理（サーバー専用）
+    ├── weather-client.ts      ブラウザから /api/weather を呼ぶ処理
+    ├── local-store.ts         localStorage の共通処理
     ├── favorites.ts           都市の保存（localStorage）
     ├── theme.ts               天気による背景
     ├── format.ts              表示の整形
