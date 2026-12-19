@@ -15,6 +15,8 @@ import {
 import type { UmbrellaSettings } from "@/lib/umbrella-settings";
 import { requestWeather } from "@/lib/weather-client";
 
+import { NotifySettingsForm } from "./NotifySettingsForm";
+
 type Props = {
   /** 表示中の都市の天気。自宅と職場が決まっていないときの判定に使う */
   data: WeatherBundle;
@@ -159,6 +161,8 @@ export function UmbrellaCard({ data, favorites, settings, onChange }: Props) {
             : "「☆ 保存」で都市を保存すると、自宅と職場に選べます。今は表示中の都市で判定しています。")}
         3時間ごとの予報で判定するため、短時間の急な雨は予測できません。
       </p>
+
+      <NotifySettingsForm outing={settings} home={home} work={work} />
     </section>
   );
 }

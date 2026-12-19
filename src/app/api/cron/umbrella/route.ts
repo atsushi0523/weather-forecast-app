@@ -3,11 +3,11 @@ import type { NextRequest } from "next/server";
 import { toLocal } from "@/lib/forecast";
 import { jsonError } from "@/lib/http";
 import { pushLineText } from "@/lib/line";
+import { loadNotifySettings, type NotifyPlace, type NotifySettings } from "@/lib/notify-settings";
 import { getWeatherBundle } from "@/lib/openweather";
 import {
   combineJudgements,
   describeJudgement,
-  isValidOuting,
   judgeUmbrella,
   type UmbrellaJudgement,
   type UmbrellaLevel,
@@ -19,39 +19,50 @@ const HEADLINES: Record<Exclude<UmbrellaLevel, "none">, string> = {
   long: "☔ 長い傘を持って出ましょう",
   folding: "🌂 折りたたみ傘があると安心です",
 };
+const FAILED_HEADLINE = "⚠️ 傘の判定ができませんでした";
 
 /** 環境変数を読む。足りないときは変数名だけをエラーに入れる（値は入れない） */
-function readConfig() {
-  const text = (name: string) => {
-    const value = process.env[name]?.trim();
-    if (!value) throw new Error(`環境変数 ${name} が設定されていません`);
-    return value;
-  };
-  const coord = (name: string, limit: number) => {
-    const n = Number(text(name));
-    if (!Number.isFinite(n) || Math.abs(n) > limit) throw new Error(`環境変数 ${name} の値が正しくありません`);
-    return n;
-  };
+function readEnv(name: string): string {
+  const value = process.env[name]?.trim();
+  if (!value) throw new Error(`環境変数 ${name} が設定されていません`);
+  return value;
+}
 
-  const outing = { leave: text("NOTIFY_LEAVE_TIME"), back: text("NOTIFY_RETURN_TIME") };
-  if (!isValidOuting(outing)) {
-    throw new Error("環境変数 NOTIFY_LEAVE_TIME と NOTIFY_RETURN_TIME は、08:00 の形で、帰宅を出発より後にしてください");
-  }
-  return {
-    line: { token: text("LINE_CHANNEL_ACCESS_TOKEN"), userId: text("LINE_USER_ID") },
-    outing,
-    places: [
-      { label: "自宅", lat: coord("NOTIFY_HOME_LAT", 90), lon: coord("NOTIFY_HOME_LON", 180) },
-      { label: "職場", lat: coord("NOTIFY_WORK_LAT", 90), lon: coord("NOTIFY_WORK_LON", 180) },
-    ],
-  };
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : "");
+
+/** 自宅と職場を判定して、送る文面を作る。傘が不要なら null */
+async function buildMessage(settings: NotifySettings, now: number): Promise<string | null> {
+  const places: { label: string; place: NotifyPlace }[] = [
+    { label: "自宅", place: settings.home },
+    { label: "職場", place: settings.work },
+  ];
+
+  const judgements = await Promise.all(
+    places.map(async ({ label, place }): Promise<UmbrellaJudgement | null> => {
+      try {
+        return judgeUmbrella(await getWeatherBundle(place.lat, place.lon), settings, now);
+      } catch (error) {
+        console.error(`${label}の天気を取得できませんでした`, messageOf(error));
+        return null;
+      }
+    }),
+  );
+
+  const level = combineJudgements(judgements);
+  if (level === "none") return null;
+
+  const lines = places.map(({ label, place }, i) => {
+    const j = judgements[i];
+    return `${label}（${place.name}）：${j ? describeJudgement(j) : "予報を取得できませんでした"}`;
+  });
+  return [level ? HEADLINES[level] : FAILED_HEADLINE, ...lines].join("\n");
 }
 
 /**
  * GET /api/cron/umbrella  自宅と職場の傘の判定をして、必要な日だけ LINE に送る
  *
  * Vercel Cron（vercel.json）から平日の朝に呼ばれる。CRON_SECRET を知らない人は実行できない。
- * 場所や判定の内容は、レスポンスとログに出さない。
+ * 場所と時刻は、画面から保存した設定を使う。場所や判定の内容は、レスポンスとログに出さない。
  */
 export async function GET(request: NextRequest) {
   const secret = process.env.CRON_SECRET;
@@ -60,38 +71,29 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const { line, outing, places } = readConfig();
+    const line = { token: readEnv("LINE_CHANNEL_ACCESS_TOKEN"), userId: readEnv("LINE_USER_ID") };
     const now = Math.floor(Date.now() / 1000);
 
-    const judgements = await Promise.all(
-      places.map(async ({ label, lat, lon }): Promise<UmbrellaJudgement | null> => {
-        try {
-          return judgeUmbrella(await getWeatherBundle(lat, lon), outing, now);
-        } catch (error) {
-          console.error(`${label}の天気を取得できませんでした`, error instanceof Error ? error.message : "");
-          return null;
-        }
-      }),
-    );
-
-    const level = combineJudgements(judgements);
-    if (level === "none") return respond("not-needed");
-
-    // 判定できなかったことも知らせる（「通知がない＝傘は不要」と誤解させないため）
-    const headline = level ? HEADLINES[level] : "⚠️ 傘の判定ができませんでした";
-    const lines = places.map(({ label }, i) => {
-      const j = judgements[i];
-      return `${label}：${j ? describeJudgement(j) : "予報を取得できませんでした"}`;
-    });
+    let message: string | null;
+    try {
+      const settings = await loadNotifySettings();
+      if (!settings) return respond("not-configured");
+      message = await buildMessage(settings, now);
+    } catch (error) {
+      // 判定できなかったことも知らせる（「通知がない＝傘は不要」と誤解させないため）
+      console.error("傘の判定に失敗しました", messageOf(error));
+      message = `${FAILED_HEADLINE}\n設定を読み込めませんでした`;
+    }
+    if (message === null) return respond("not-needed");
 
     // 同じ日に2回実行されても1通だけにするため、日本時間の日付をキーにする
     const today = toLocal(now, JST_SECONDS).date;
-    return respond(await pushLineText(line, [headline, ...lines].join("\n"), `umbrella:${today}:${line.userId}`));
+    return respond(await pushLineText(line, message, `umbrella:${today}:${line.userId}`));
   } catch (error) {
-    console.error("傘の通知に失敗しました", error instanceof Error ? error.message : "");
+    console.error("傘の通知に失敗しました", messageOf(error));
     return jsonError("傘の通知に失敗しました", 500);
   }
 }
 
-const respond = (result: "not-needed" | "sent" | "duplicate") =>
+const respond = (result: "not-configured" | "not-needed" | "sent" | "duplicate") =>
   Response.json({ result }, { headers: { "Cache-Control": "no-store" } });

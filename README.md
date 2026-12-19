@@ -20,7 +20,7 @@
 | 都市の保存 | 表示中の都市を最大10件まで保存（ブラウザの localStorage） |
 | 傘いる？判定 | 出発から帰宅までの予報だけを使い、「長い傘」「折りたたみ傘」「不要」を一言で表示 |
 | 自宅と職場の雨チェック | 保存した都市から自宅と職場を選ぶと、2か所をまとめて判定 |
-| LINE 通知 | 傘が要る日の朝に LINE へ知らせる（平日のみ。通知先は開発者本人だけ） |
+| LINE 通知 | 傘が要る日の朝に LINE へ知らせる（平日のみ。通知先は開発者本人だけ）。場所と時刻は画面から設定する |
 | 背景の切り替え | 天気（晴れ・曇り・雨・雷雨・雪・霧）と昼夜で背景のグラデーションが変わる。カレンダーでほかの日を選ぶと、その日の天気に合わせて変わる |
 
 ## 使った技術
@@ -33,6 +33,7 @@
   - 5 Day / 3 Hour Forecast：5日間の予報（降水確率を含む）
   - Geocoding：都市名と緯度・経度の変換
 - LINE Messaging API（傘の通知）
+- Upstash Redis（通知の設定の保存）
 - Vercel（ホスティング、Cron Jobs による定期実行）
 
 ## 構成とAPIキーの扱い
@@ -71,17 +72,22 @@
 | 傘は不要 | すべて30%未満 |
 
 ```
-Vercel Cron（平日の朝6時台）──> /api/cron/umbrella ──> OpenWeatherMap（自宅・職場）
+画面で自宅・職場・時刻を保存（合言葉が必要）──> /api/notify-settings ──> Upstash Redis
+                                                                        │
+Vercel Cron（平日の朝6時台）──> /api/cron/umbrella <── 設定を読む ───────┘
+                                        ├─ 予報を取得 ──> OpenWeatherMap（自宅・職場）
                                         └─ 傘が要る日だけ ──> LINE
 ```
 
 - `/api/cron/umbrella` は `CRON_SECRET` が一致しないと401を返します
+- 通知の設定を変えるには合言葉が必要です。同じ接続元からは1時間に10回までしか試せません
+- データベースに保存するのは、都市名、約1kmに丸めた緯度・経度、時刻だけです。「通知を止める」で削除できます
 - 同じ日に2回実行されても、`X-Line-Retry-Key` により LINE に届くのは1通だけです
 - 天気を取得できなかった日は「判定ができませんでした」と送ります
 - 3時間ごとの予報を使うため、短時間の急な雨は予測できません
 
 LINE 通知を使うときは、[要件定義書.md](要件定義書.md) の「LINE通知の準備」を行い、`.env.example` にある
-`LINE_`、`CRON_SECRET`、`NOTIFY_` の環境変数を Vercel に設定します。設定しなくても、ほかの機能は使えます。
+`LINE_`、`CRON_SECRET`、`NOTIFY_PASSPHRASE` の環境変数を Vercel に設定して、Upstash Redis をつなぎます。設定しなくても、ほかの機能は使えます。
 
 ## ローカルで動かす
 
@@ -119,6 +125,7 @@ src/
 ├── app/
 │   ├── api/
 │   │   ├── cron/umbrella/route.ts 傘の判定とLINE通知（サーバー側）
+│   │   ├── notify-settings/route.ts LINE通知の設定の保存と削除（サーバー側）
 │   │   ├── geocode/route.ts   都市名の検索（サーバー側）
 │   │   └── weather/route.ts   今の天気と5日間の予報（サーバー側）
 │   ├── layout.tsx
@@ -129,6 +136,7 @@ src/
 │   ├── SearchBox.tsx          都市の検索と現在地ボタン
 │   ├── FavoritesBar.tsx       保存した都市
 │   ├── UmbrellaCard.tsx       傘いる？判定、自宅と職場の雨チェック
+│   ├── NotifySettingsForm.tsx LINE通知の設定
 │   ├── CurrentWeatherCard.tsx 今の天気
 │   ├── ForecastCalendar.tsx   カレンダー
 │   ├── DayDetail.tsx          選んだ日の予報
@@ -138,6 +146,9 @@ src/
     ├── forecast.ts            3時間ごとの予報を日ごとにまとめる処理
     ├── umbrella.ts            傘の判定（画面とLINE通知で共通）
     ├── umbrella-settings.ts   外出時刻、自宅・職場の設定（localStorage）
+    ├── notify-settings.ts     LINE通知の設定の確認と保存（サーバー専用）
+    ├── passphrase.ts          合言葉の確認（サーバー専用）
+    ├── kv.ts                  Upstash Redis を呼ぶ処理（サーバー専用）
     ├── line.ts                LINE に送る処理（サーバー専用）
     ├── weather-client.ts      ブラウザから /api/weather を呼ぶ処理
     ├── local-store.ts         localStorage の共通処理
